@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ماسح QR الاحترافي</title>
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;700&display=swap" rel="stylesheet">
+    <script src="https://unpkg.com/html5-qrcode"></script>
+    
+    <style>
+        :root {
+            --primary: #4361ee;
+            --success: #2ec4b6;
+            --danger: #e71d36;
+            --bg: #f8f9fa;
+            --card: #ffffff;
+        }
+
+        body {
+            font-family: 'Cairo', sans-serif;
+            background-color: var(--bg);
+            margin: 0;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        .main-container {
+            width: 100%;
+            max-width: 600px;
+        }
+
+        header {
+            text-align: center;
+            margin-bottom: 20px;
+        }
+
+        header h1 { color: var(--primary); margin: 0; font-size: 1.8rem; }
+        header p { color: #666; font-size: 0.9rem; }
+
+        /* منطقة الكاميرا */
+        #reader {
+            width: 100%;
+            border-radius: 20px;
+            overflow: hidden;
+            border: 4px solid var(--card) !important;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.1);
+            background: #000;
+        }
+
+        /* حاوية النتيجة */
+        .result-card {
+            background: var(--card);
+            margin-top: 20px;
+            padding: 20px;
+            border-radius: 15px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.05);
+            display: none; /* تظهر فقط عند وجود نتيجة */
+            animation: slideUp 0.4s ease;
+        }
+
+        @keyframes slideUp {
+            from { transform: translateY(20px); opacity: 0; }
+            to { transform: translateY(0); opacity: 1; }
+        }
+
+        .result-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 15px;
+            border-bottom: 1px solid #eee;
+            padding-bottom: 10px;
+        }
+
+        /* حل مشكلة النص المقطوع */
+        #scanned-result {
+            word-wrap: break-word;
+            overflow-wrap: break-word;
+            word-break: break-all;
+            white-space: pre-wrap;
+            background: #f1f3f5;
+            padding: 15px;
+            border-radius: 10px;
+            font-family: monospace;
+            font-size: 1rem;
+            color: #333;
+            line-height: 1.5;
+            text-align: left; /* الروابط والنصوص التقنية أفضل لليسار */
+            direction: ltr;
+        }
+
+        .action-btns {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+            margin-top: 15px;
+        }
+
+        button {
+            font-family: 'Cairo', sans-serif;
+            padding: 12px;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            font-weight: bold;
+            transition: 0.3s;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .btn-copy { background: var(--success); color: white; }
+        .btn-open { background: var(--primary); color: white; }
+        button:active { transform: scale(0.95); }
+
+        /* سجل التاريخ */
+        .history-section {
+            margin-top: 30px;
+        }
+        .history-item {
+            background: #fff;
+            padding: 10px 15px;
+            border-radius: 10px;
+            margin-bottom: 8px;
+            font-size: 0.85rem;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-right: 4px solid var(--primary);
+        }
+
+        /* تحسين أزرار المكتبة الافتراضية */
+        #reader__dashboard_section_csr button {
+            background: var(--primary) !important;
+            color: white !important;
+            padding: 8px 15px !important;
+            text-transform: capitalize;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="main-container">
+        <header>
+            <h1>ماسح الكود الذكي</h1>
+            <p>وجه الكاميرا نحو الـ QR Code للمسح الفوري</p>
+        </header>
+
+        <div id="reader"></div>
+
+        <div id="result-card" class="result-card">
+            <div class="result-header">
+                <strong style="color: var(--success);">✅ تم المسح بنجاح</strong>
+                <small id="scan-time" style="color: #999;"></small>
+            </div>
+            <div id="scanned-result"></div>
+            <div class="action-btns">
+                <button class="btn-copy" onclick="copyResult()">نسخ النص</button>
+                <button id="open-link-btn" class="btn-open" onclick="openLink()">فتح الرابط</button>
+            </div>
+        </div>
+
+        <div class="history-section">
+            <h3>المسوح الأخيرة</h3>
+            <div id="history-list">
+                </div>
+        </div>
+    </div>
+
+    <script>
+        const resultCard = document.getElementById('result-card');
+        const resultText = document.getElementById('scanned-result');
+        const openBtn = document.getElementById('open-link-btn');
+        let lastResult = "";
+
+        // 1. إعدادات الماسح
+        const scanner = new Html5QrcodeScanner("reader", { 
+            fps: 20, 
+            qrbox: { width: 250, height: 250 },
+            aspectRatio: 1.0
+        });
+
+        scanner.render(onScanSuccess, onScanError);
+
+        // 2. عند نجاح المسح
+        function onScanSuccess(decodedText) {
+            if (decodedText === lastResult) return; // منع التكرار المزعج
+            
+            lastResult = decodedText;
+            resultCard.style.display = 'block';
+            resultText.innerText = decodedText; // استخدام innerText للأمان ولظهور النص كاملاً
+            
+            document.getElementById('scan-time').innerText = new Date().toLocaleTimeString();
+
+            // التحقق إذا كان الرابط صالحاً للفتح
+            if (decodedText.startsWith('http')) {
+                openBtn.style.display = 'flex';
+            } else {
+                openBtn.style.display = 'none';
+            }
+
+            saveToHistory(decodedText);
+            if (navigator.vibrate) navigator.vibrate(100);
+        }
+
+        function onScanError(err) {
+            // تجاهل أخطاء البحث المستمر
+        }
+
+        // 3. وظيفة النسخ
+        function copyResult() {
+            navigator.clipboard.writeText(lastResult).then(() => {
+                alert("تم النسخ إلى الحافظة!");
+            });
+        }
+
+        // 4. وظيفة فتح الرابط
+        function openLink() {
+            window.open(lastResult, '_blank');
+        }
+
+        // 5. إدارة سجل المسح
+        function saveToHistory(text) {
+            let history = JSON.parse(localStorage.getItem('qr_history') || '[]');
+            history.unshift({ text: text, time: new Date().toLocaleTimeString() });
+            history = history.slice(0, 5); // حفظ آخر 5 مسوحات فقط
+            localStorage.setItem('qr_history', JSON.stringify(history));
+            renderHistory();
+        }
+
+        function renderHistory() {
+            const list = document.getElementById('history-list');
+            const history = JSON.parse(localStorage.getItem('qr_history') || '[]');
+            list.innerHTML = history.map(item => `
+                <div class="history-item">
+                    <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 70%;">
+                        ${item.text}
+                    </span>
+                    <small style="color: #888;">${item.time}</small>
+                </div>
+            `).join('');
+        }
+
+        // تشغيل السجل عند تحميل الصفحة
+        renderHistory();
+    </script>
+</body>
+</html>
